@@ -1,3 +1,375 @@
-{
-  "query": "Google Pixel等のスマートフォンでの縦画面操作・PWA（ホーム画面追加）に完全最適化した、単一HTMLの『山形銀行→楽天銀行・楽天証券 投資余剰金マネージャー』（日本語UI、親しみやすく視認性の高いモダンなカードデザイン、タブ切り替え式で片手操作しやすいレイアウト）。外部サーバー通信は一切行わず、すべてブラウザ内（localStorage）のみで解析・保存する。【初期プリセット値（変更・保存可能）】1) 毎月固定収入（25日・山形銀行入金）: 給与 92353円、固定収入 70000円（合計162353円）。2) 山形銀行 固定支出: 保険3件合計 36177円（AIG損保・FWD生命・三井住友海上）、現金引出目安（病院・ガソリン等） 10000円、想定手数料 440円（オン/オフ切替トグル付きで手数料ゼロ化シミュレーション可能）。3) 年払い・不定期費用の月割積立: 自動車税15000円 + 車検積立70000円 + ねこのえさ30000円 = 年115000円（月割 9584円）。4) 楽天カード引落目安: 50000円。5) 絶対下限バッファ: 42000円、赤残上限（当座貸越）: -45000円。6) 現在の山形銀行残高: 39631円。【主要機能・タブ構成（下部固定ナビ）】タブ1『今月の結論』: 大きなカードで『楽天銀行へ送金する額（106,152円／手数料ゼロ時106,592円／初回バッファ補填後103,783〜104,223円）』『うち株式投資可能上限（56,152円／ゼロ時56,592円）』『推奨安全買付枠（50,000円）』『山形銀行に残す額（56,201円／ゼロ時55,761円）』をリアルタイム計算して大きく表示。バッファ不足警告や赤残リスクアラート、25日入金後（26〜28日）送金のリマインド表示。タブ2『CSV取込・3ヶ月履歴』: 山形銀行の1ヶ月分CSV（Shift-JIS / UTF-8自動判別、ヘッダー1行目の銀行情報行スキップ対応）をスマホからファイル選択で読み込める機能。読み込んだ月のデータ（入金合計・出金合計・月末残高・手数料合計）を自動集計し、localStorageに月単位で追記・上書き保存（重複防止）。最大直近3ヶ月分の一覧テーブルと3ヶ月平均の収支・投資可能額、シンプルなSVG/Canvas月次比較棒グラフを表示。サンプルの2026年12月実績（残高39,631円、入金104,865円、出金96,617円、手数料440円）もボタン1つで投入可能。タブ3『設定・パラメータ』: 上記のすべての初期プリセット値（固定収入、保険、現金目安、手数料トグル、年払い項目、楽天カード額、下限バッファ、赤残上限、現在残高）をスライダーまたは数値入力で自由に編集・リセット可能。データのJSONバックアップ／復元ボタンも備える。PWA対応のメタタグ（viewport, theme-color, apple-mobile-web-app-capable）を必ず含めること。"
-}
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+  <meta name="theme-color" content="#0f766e">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="default">
+  <meta name="mobile-web-app-capable" content="yes">
+  <title>投資余剰金マネージャー</title>
+  <style>
+    :root {
+      --bg: #f3f6f5;
+      --card: #ffffff;
+      --text: #102027;
+      --muted: #546e7a;
+      --primary: #0f766e;
+      --primary-dark: #115e59;
+      --accent: #0284c7;
+      --warn-bg: #fffbeb;
+      --warn-border: #f59e0b;
+      --warn-text: #92400e;
+      --danger-bg: #fef2f2;
+      --danger-border: #ef4444;
+      --danger-text: #991b1b;
+      --ok-bg: #ecfdf5;
+      --ok-text: #065f46;
+      --border: #dce5e3;
+      --radius: 16px;
+    }
+    * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+    body {
+      margin: 0;
+      padding: 0 0 88px 0;
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Hiragino Sans", "Noto Sans JP", sans-serif;
+      background: var(--bg);
+      color: var(--text);
+      line-height: 1.5;
+    }
+    header {
+      position: sticky;
+      top: 0;
+      z-index: 20;
+      background: linear-gradient(135deg, var(--primary), var(--primary-dark));
+      color: #fff;
+      padding: 14px 16px;
+      box-shadow: 0 2px 10px rgba(15, 118, 110, 0.2);
+    }
+    header h1 { margin: 0; font-size: 1.08rem; font-weight: 700; }
+    header p { margin: 2px 0 0; font-size: 0.78rem; opacity: 0.9; }
+    main { max-width: 680px; margin: 0 auto; padding: 14px; }
+    .tab-panel { display: none; }
+    .tab-panel.active { display: block; }
+    .card {
+      background: var(--card);
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      padding: 16px;
+      margin-bottom: 12px;
+      box-shadow: 0 1px 4px rgba(16, 32, 39, 0.04);
+    }
+    .hero-card {
+      background: linear-gradient(160deg, #ffffff 0%, #f0fdfa 100%);
+      border: 1.5px solid #99f6e4;
+    }
+    .label { font-size: 0.8rem; color: var(--muted); font-weight: 600; }
+    .hero-amount {
+      font-size: 2.15rem;
+      font-weight: 800;
+      color: var(--primary-dark);
+      letter-spacing: -0.02em;
+      margin: 4px 0;
+    }
+    .sub-grid {
+      display: grid;
+      grid-template-columns: repeat(2, 1fr);
+      gap: 10px;
+      margin-top: 12px;
+    }
+    .metric {
+      background: #f8fafc;
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      padding: 10px 12px;
+    }
+    .metric .v { font-size: 1.08rem; font-weight: 700; margin-top: 2px; }
+    .alert {
+      border-radius: 12px;
+      padding: 11px 13px;
+      font-size: 0.86rem;
+      margin-bottom: 12px;
+      border-left: 4px solid;
+    }
+    .alert.ok { background: var(--ok-bg); border-color: #10b981; color: var(--ok-text); }
+    .alert.warn { background: var(--warn-bg); border-color: var(--warn-border); color: var(--warn-text); }
+    .alert.danger { background: var(--danger-bg); border-color: var(--danger-border); color: var(--danger-text); }
+    .row {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      padding: 7px 0;
+      border-bottom: 1px dashed #e5ecea;
+      font-size: 0.9rem;
+    }
+    .row:last-child { border-bottom: none; }
+    .field { margin-bottom: 12px; }
+    .field label { display: block; font-size: 0.84rem; font-weight: 600; margin-bottom: 4px; color: var(--text); }
+    .field input[type="number"], .field input[type="month"] {
+      width: 100%;
+      padding: 10px 12px;
+      border: 1px solid #cbd5e1;
+      border-radius: 10px;
+      font-size: 1rem;
+      background: #fff;
+    }
+    .toggle-row {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      padding: 10px 0;
+    }
+    .btn {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 6px;
+      width: 100%;
+      padding: 12px 14px;
+      border: none;
+      border-radius: 12px;
+      font-size: 0.95rem;
+      font-weight: 700;
+      cursor: pointer;
+      margin-bottom: 8px;
+    }
+    .btn-primary { background: var(--primary); color: #fff; }
+    .btn-secondary { background: #e2e8f0; color: var(--text); }
+    .btn-danger { background: #fee2e2; color: var(--danger-text); }
+    table { width: 100%; border-collapse: collapse; font-size: 0.82rem; }
+    th, td { padding: 8px 6px; border-bottom: 1px solid var(--border); text-align: right; }
+    th:first-child, td:first-child { text-align: left; }
+    canvas { width: 100%; height: 190px; display: block; }
+    nav.bottom-nav {
+      position: fixed;
+      left: 0; right: 0; bottom: 0;
+      z-index: 30;
+      display: grid;
+      grid-template-columns: repeat(3, 1fr);
+      background: #ffffff;
+      border-top: 1px solid var(--border);
+      padding-bottom: env(safe-area-inset-bottom);
+    }
+    nav.bottom-nav button {
+      background: none;
+      border: none;
+      padding: 10px 6px;
+      font-size: 0.78rem;
+      font-weight: 700;
+      color: var(--muted);
+      cursor: pointer;
+    }
+    nav.bottom-nav button.active {
+      color: var(--primary-dark);
+      background: #f0fdfa;
+    }
+    .muted { color: var(--muted); font-size: 0.8rem; }
+  </style>
+</head>
+<body>
+  <header>
+    <h1>投資余剰金マネージャー</h1>
+    <p>端末内（localStorage）完結・外部送信なし</p>
+  </header>
+
+  <main>
+    <!-- タブ1: 今月の結論 -->
+    <section id="tab-summary" class="tab-panel active">
+      <div id="alert-box"></div>
+
+      <div class="card hero-card">
+        <div class="label">楽天銀行へ送金する目安（26〜28日）</div>
+        <div id="hero-transfer" class="hero-amount">¥0</div>
+        <div id="hero-note" class="muted">固定収入から固定支出・積立を差し引いた基準額</div>
+
+        <div class="sub-grid">
+          <div class="metric">
+            <div class="label">株式投資可能上限</div>
+            <div id="m-invest-max" class="v">¥0</div>
+          </div>
+          <div class="metric">
+            <div class="label">推奨安全買付枠</div>
+            <div id="m-invest-safe" class="v">¥50,000</div>
+          </div>
+          <div class="metric">
+            <div class="label">初回バッファ補填後送金</div>
+            <div id="m-transfer-buf" class="v">¥0</div>
+          </div>
+          <div class="metric">
+            <div class="label">メイン口座に残す目安</div>
+            <div id="m-keep" class="v">¥0</div>
+          </div>
+        </div>
+      </div>
+
+      <div class="card">
+        <div class="label" style="margin-bottom:6px;">月次収支内訳</div>
+        <div class="row"><span>固定収入（25日）</span><strong id="r-income">¥0</strong></div>
+        <div class="row"><span>保険3件</span><span id="r-ins">¥0</span></div>
+        <div class="row"><span>現金引出目安（病院・ガソリン等）</span><span id="r-cash">¥0</span></div>
+        <div class="row"><span>年払い月割積立</span><span id="r-annual">¥0</span></div>
+        <div class="row"><span>想定手数料</span><span id="r-fee">¥0</span></div>
+        <div class="row"><span>カード引落目安</span><span id="r-card">¥0</span></div>
+        <div class="row"><span>現在残高 / 下限バッファ</span><span id="r-buf">¥0 / ¥0</span></div>
+      </div>
+    </section>
+
+    <!-- タブ2: CSV取込・3ヶ月履歴 -->
+    <section id="tab-csv" class="tab-panel">
+      <div class="card">
+        <div class="field">
+          <label for="csv-month">対象月（CSVに日付がない場合の補完用）</label>
+          <input type="month" id="csv-month" value="2026-12">
+        </div>
+        <div class="field">
+          <label for="csv-file">明細CSVを選択（Shift-JIS / UTF-8 自動判別）</label>
+          <input type="file" id="csv-file" accept=".csv,text/csv">
+        </div>
+        <button class="btn btn-secondary" id="btn-sample" type="button">2026年12月サンプル実績を投入</button>
+        <div id="csv-status" class="muted">未読込</div>
+      </div>
+
+      <div class="card">
+        <div class="label" style="margin-bottom:6px;">月次比較グラフ（直近3ヶ月）</div>
+        <canvas id="history-chart" width="600" height="190"></canvas>
+      </div>
+
+      <div class="card">
+        <div class="label" style="margin-bottom:6px;">直近3ヶ月履歴（3ヶ月平均：<span id="avg-surplus">¥0</span>）</div>
+        <table>
+          <thead>
+            <tr>
+              <th>月</th>
+              <th>入金</th>
+              <th>出金</th>
+              <th>手数料</th>
+              <th>残高</th>
+            </tr>
+          </thead>
+          <tbody id="history-body"></tbody>
+        </table>
+      </div>
+    </section>
+
+    <!-- タブ3: 設定・パラメータ -->
+    <section id="tab-settings" class="tab-panel">
+      <div class="card">
+        <div class="field"><label>給与収入（円）</label><input type="number" id="s-salary"></div>
+        <div class="field"><label>固定収入（円）</label><input type="number" id="s-fixedIncome"></div>
+        <div class="field"><label>保険3件合計（円）</label><input type="number" id="s-insurance"></div>
+        <div class="field"><label>現金引出目安（円）</label><input type="number" id="s-cash"></div>
+        <div class="field"><label>年払い月割積立（円）</label><input type="number" id="s-annual"></div>
+        <div class="field"><label>カード引落目安（円）</label><input type="number" id="s-card"></div>
+        <div class="field"><label>現在残高（円）</label><input type="number" id="s-balance"></div>
+        <div class="field"><label>絶対下限バッファ（円）</label><input type="number" id="s-buffer"></div>
+        <div class="field"><label>赤残上限（円・マイナス可）</label><input type="number" id="s-overdraft"></div>
+        <div class="toggle-row">
+          <label for="s-feeEnabled" style="font-weight:600;font-size:0.9rem;">想定手数料（440円）を反映</label>
+          <input type="checkbox" id="s-feeEnabled">
+        </div>
+        <button class="btn btn-primary" id="btn-save" type="button">設定を保存して再計算</button>
+        <button class="btn btn-secondary" id="btn-export" type="button">JSONバックアップをコピー</button>
+        <button class="btn btn-danger" id="btn-reset" type="button">初期値にリセット</button>
+      </div>
+    </section>
+  </main>
+
+  <nav class="bottom-nav">
+    <button type="button" class="active" data-tab="tab-summary">今月の結論</button>
+    <button type="button" data-tab="tab-csv">CSV・3ヶ月</button>
+    <button type="button" data-tab="tab-settings">設定</button>
+  </nav>
+
+  <script>
+    const STORAGE_KEY_CFG = 'inv_mgr_cfg_v1';
+    const STORAGE_KEY_HIS = 'inv_mgr_his_v1';
+
+    const DEFAULT_CFG = {
+      salary: 92353,
+      fixedIncome: 70000,
+      insurance: 36177,
+      cash: 10000,
+      annual: 9584,
+      card: 50000,
+      balance: 39631,
+      buffer: 42000,
+      overdraft: -45000,
+      feeEnabled: true,
+      feeAmount: 440
+    };
+
+    const SAMPLE_HIS = [
+      { month: '2026-12', income: 104865, expense: 96617, fee: 440, balance: 39631 }
+    ];
+
+    function yen(n) {
+      return '¥' + Math.round(Number(n) || 0).toLocaleString('ja-JP');
+    }
+
+    function loadCfg() {
+      try {
+        return { ...DEFAULT_CFG, ...JSON.parse(localStorage.getItem(STORAGE_KEY_CFG) || '{}') };
+      } catch {
+        return { ...DEFAULT_CFG };
+      }
+    }
+
+    function saveCfg(cfg) {
+      localStorage.setItem(STORAGE_KEY_CFG, JSON.stringify(cfg));
+    }
+
+    function loadHis() {
+      try {
+        const raw = JSON.parse(localStorage.getItem(STORAGE_KEY_HIS) || 'null');
+        return Array.isArray(raw) ? raw.slice(-3) : [];
+      } catch {
+        return [];
+      }
+    }
+
+    function saveHis(list) {
+      localStorage.setItem(STORAGE_KEY_HIS, JSON.stringify(list.slice(-3)));
+    }
+
+    function populateForm(cfg) {
+      document.getElementById('s-salary').value = cfg.salary;
+      document.getElementById('s-fixedIncome').value = cfg.fixedIncome;
+      document.getElementById('s-insurance').value = cfg.insurance;
+      document.getElementById('s-cash').value = cfg.cash;
+      document.getElementById('s-annual').value = cfg.annual;
+      document.getElementById('s-card').value = cfg.card;
+      document.getElementById('s-balance').value = cfg.balance;
+      document.getElementById('s-buffer').value = cfg.buffer;
+      document.getElementById('s-overdraft').value = cfg.overdraft;
+      document.getElementById('s-feeEnabled').checked = !!cfg.feeEnabled;
+    }
+
+    function renderAll() {
+      const cfg = loadCfg();
+      const his = loadHis();
+      const income = cfg.salary + cfg.fixedIncome;
+      const fee = cfg.feeEnabled ? cfg.feeAmount : 0;
+      const fixedOut = cfg.insurance + cfg.cash + cfg.annual + fee;
+      const transfer = Math.max(0, income - fixedOut);
+      const investMax = Math.max(0, transfer - cfg.card);
+      const bufGap = Math.max(0, cfg.buffer - cfg.balance);
+      const transferAfterBuf = Math.max(0, transfer - bufGap);
+      const keep = Math.max(0, income - transfer);
+
+      document.getElementById('hero-transfer').textContent = yen(transfer);
+      document.getElementById('m-invest-max').textContent = yen(investMax);
+      document.getElementById('m-invest-safe').textContent = yen(Math.min(investMax, 50000));
+      document.getElementById('m-transfer-buf').textContent = yen(transferAfterBuf);
+      document.getElementById('m-keep').textContent = yen(keep);
+
+      document.getElementById('r-income').textContent = yen(income);
+      document.getElementById('r-ins').textContent = yen(cfg.insurance);
+      document.getElementById('r-cash').textContent = yen(cfg.cash);
+      document.getElementById('r-annual').textContent = yen(cfg.annual);
+      document.getElementById('r-fee').textContent = yen(fee);
+      document.getElementById('r-card').textContent = yen(cfg.card);
+      document.getElementById('r-buf').textContent = `${yen(cfg.balance)} / ${yen(cfg.buffer)}`;
+
+      const alertBox = document.getElementById('alert-box');
+      if
