@@ -281,7 +281,7 @@
     <button type="button" data-tab="tab-settings">設定</button>
   </nav>
 
-  <script>
+ <script>
     const STORAGE_KEY_CFG = 'inv_mgr_cfg_v1';
     const STORAGE_KEY_HIS = 'inv_mgr_his_v1';
 
@@ -292,6 +292,7 @@
       cash: 10000,
       annual: 9584,
       card: 50000,
+      safeInvest: 50000,
       balance: 39631,
       buffer: 42000,
       overdraft: -45000,
@@ -316,7 +317,9 @@
     }
 
     function saveCfg(cfg) {
-      localStorage.setItem(STORAGE_KEY_CFG, JSON.stringify(cfg));
+      try {
+        localStorage.setItem(STORAGE_KEY_CFG, JSON.stringify(cfg));
+      } catch {}
     }
 
     function loadHis() {
@@ -329,20 +332,28 @@
     }
 
     function saveHis(list) {
-      localStorage.setItem(STORAGE_KEY_HIS, JSON.stringify(list.slice(-3)));
+      try {
+        localStorage.setItem(STORAGE_KEY_HIS, JSON.stringify(list.slice(-3)));
+      } catch {}
+    }
+
+    function setVal(id, val) {
+      const el = document.getElementById(id);
+      if (el) el.value = val;
     }
 
     function populateForm(cfg) {
-      document.getElementById('s-salary').value = cfg.salary;
-      document.getElementById('s-fixedIncome').value = cfg.fixedIncome;
-      document.getElementById('s-insurance').value = cfg.insurance;
-      document.getElementById('s-cash').value = cfg.cash;
-      document.getElementById('s-annual').value = cfg.annual;
-      document.getElementById('s-card').value = cfg.card;
-      document.getElementById('s-balance').value = cfg.balance;
-      document.getElementById('s-buffer').value = cfg.buffer;
-      document.getElementById('s-overdraft').value = cfg.overdraft;
-      document.getElementById('s-feeEnabled').checked = !!cfg.feeEnabled;
+      setVal('s-salary', cfg.salary);
+      setVal('s-fixedIncome', cfg.fixedIncome);
+      setVal('s-insurance', cfg.insurance);
+      setVal('s-cash', cfg.cash);
+      setVal('s-annual', cfg.annual);
+      setVal('s-card', cfg.card);
+      setVal('s-balance', cfg.balance);
+      setVal('s-buffer', cfg.buffer);
+      setVal('s-overdraft', cfg.overdraft);
+      const feeEl = document.getElementById('s-feeEnabled');
+      if (feeEl) feeEl.checked = !!cfg.feeEnabled;
     }
 
     function renderAll() {
@@ -359,7 +370,7 @@
 
       document.getElementById('hero-transfer').textContent = yen(transfer);
       document.getElementById('m-invest-max').textContent = yen(investMax);
-      document.getElementById('m-invest-safe').textContent = yen(Math.min(investMax, 50000));
+      document.getElementById('m-invest-safe').textContent = yen(Math.min(investMax, cfg.safeInvest || 50000));
       document.getElementById('m-transfer-buf').textContent = yen(transferAfterBuf);
       document.getElementById('m-keep').textContent = yen(keep);
 
@@ -395,6 +406,7 @@
 
     function drawChart(his) {
       const canvas = document.getElementById('history-chart');
+      if (!canvas || !canvas.getContext) return;
       const ctx = canvas.getContext('2d');
       ctx.clearRect(0, 0, canvas.width, canvas.height);
       if (!his.length) return;
@@ -441,15 +453,30 @@
       return { month: detectedMonth, income, expense, fee, balance };
     }
 
-    document.getElementById('csv-file').addEventListener('change', async (e) => {
-      const file = e.target.files[0];
+    function switchTab(tabId) {
+      const target = document.getElementById(tabId);
+      if (!target) return;
+      document.querySelectorAll('nav.bottom-nav button').forEach(b => {
+        b.classList.toggle('active', b.dataset.tab === tabId);
+      });
+      document.querySelectorAll('.tab-panel').forEach(p => {
+        p.classList.toggle('active', p.id === tabId);
+      });
+    }
+
+    document.querySelectorAll('nav.bottom-nav button').forEach(btn => {
+      btn.addEventListener('click', () => switchTab(btn.dataset.tab));
+    });
+
+    document.getElementById('csv-file')?.addEventListener('change', async (e) => {
+      const file = e.target.files?.[0];
       if (!file) return;
       const buf = await file.arrayBuffer();
       let text = new TextDecoder('utf-8').decode(buf);
-      if (text.includes('')) {
+      if (text.includes('\uFFFD')) {
         try { text = new TextDecoder('shift-jis').decode(buf); } catch {}
       }
-      const fallbackMonth = document.getElementById('csv-month').value || '2026-12';
+      const fallbackMonth = document.getElementById('csv-month')?.value || '2026-12';
       const entry = parseCsvText(text, fallbackMonth);
       const his = loadHis().filter(h => h.month !== entry.month);
       his.push(entry);
@@ -461,37 +488,39 @@
         saveCfg(cfg);
         populateForm(cfg);
       }
-      document.getElementById('csv-status').textContent = `${entry.month} を取込・保存しました`;
+      const statusEl = document.getElementById('csv-status');
+      if (statusEl) statusEl.textContent = `${entry.month} を取込・保存しました`;
       renderAll();
     });
 
-    document.getElementById('btn-sample').addEventListener('click', () => {
+    document.getElementById('btn-sample')?.addEventListener('click', () => {
       saveHis(SAMPLE_HIS);
-      document.getElementById('csv-status').textContent = '2026年12月サンプルを反映しました';
+      const statusEl = document.getElementById('csv-status');
+      if (statusEl) statusEl.textContent = '2026年12月サンプルを反映しました';
       renderAll();
     });
 
-    document.getElementById('btn-save').addEventListener('click', () => {
+    document.getElementById('btn-save')?.addEventListener('click', () => {
       const current = loadCfg();
       const next = {
         ...current,
-        salary: parseNum(document.getElementById('s-salary').value),
-        fixedIncome: parseNum(document.getElementById('s-fixedIncome').value),
-        insurance: parseNum(document.getElementById('s-insurance').value),
-        cash: parseNum(document.getElementById('s-cash').value),
-        annual: parseNum(document.getElementById('s-annual').value),
-        card: parseNum(document.getElementById('s-card').value),
-        balance: parseNum(document.getElementById('s-balance').value),
-        buffer: parseNum(document.getElementById('s-buffer').value),
-        overdraft: parseNum(document.getElementById('s-overdraft').value),
-        feeEnabled: document.getElementById('s-feeEnabled').checked
+        salary: parseNum(document.getElementById('s-salary')?.value),
+        fixedIncome: parseNum(document.getElementById('s-fixedIncome')?.value),
+        insurance: parseNum(document.getElementById('s-insurance')?.value),
+        cash: parseNum(document.getElementById('s-cash')?.value),
+        annual: parseNum(document.getElementById('s-annual')?.value),
+        card: parseNum(document.getElementById('s-card')?.value),
+        balance: parseNum(document.getElementById('s-balance')?.value),
+        buffer: parseNum(document.getElementById('s-buffer')?.value),
+        overdraft: parseNum(document.getElementById('s-overdraft')?.value),
+        feeEnabled: !!document.getElementById('s-feeEnabled')?.checked
       };
       saveCfg(next);
       renderAll();
       alert('設定を保存しました');
     });
 
-    document.getElementById('btn-export').addEventListener('click', async () => {
+    document.getElementById('btn-export')?.addEventListener('click', async () => {
       const payload = JSON.stringify({ cfg: loadCfg(), his: loadHis() }, null, 2);
       try {
         await navigator.clipboard.writeText(payload);
@@ -501,20 +530,13 @@
       }
     });
 
-    document.getElementById('btn-reset').addEventListener('click', () => {
-      localStorage.removeItem(STORAGE_KEY_CFG);
-      localStorage.removeItem(STORAGE_KEY_HIS);
+    document.getElementById('btn-reset')?.addEventListener('click', () => {
+      try {
+        localStorage.removeItem(STORAGE_KEY_CFG);
+        localStorage.removeItem(STORAGE_KEY_HIS);
+      } catch {}
       populateForm(DEFAULT_CFG);
       renderAll();
-    });
-
-    document.querySelectorAll('nav.bottom-nav button').forEach(btn => {
-      btn.addEventListener('click', () => {
-        document.querySelectorAll('nav.bottom-nav button').forEach(b => b.classList.remove('active'));
-        document.querySelectorAll('.tab-panel').forEach(p => p.classList.remove('active'));
-        btn.classList.add('active');
-        document.getElementById(btn.dataset.tab).classList.add('active');
-      });
     });
 
     populateForm(loadCfg());
