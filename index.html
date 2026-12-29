@@ -372,4 +372,153 @@
       document.getElementById('r-buf').textContent = `${yen(cfg.balance)} / ${yen(cfg.buffer)}`;
 
       const alertBox = document.getElementById('alert-box');
-      if
+      if (cfg.balance <= cfg.overdraft) {
+        alertBox.innerHTML = `<div class="alert danger">赤残上限（${yen(cfg.overdraft)}）に到達または超過しています。送金を停止してください。</div>`;
+      } else if (bufGap > 0) {
+        alertBox.innerHTML = `<div class="alert warn">下限バッファまで ${yen(bufGap)} 不足しています。初回は補填後送金（${yen(transferAfterBuf)}）を基準にしてください。</div>`;
+      } else {
+        alertBox.innerHTML = `<div class="alert ok">バッファ要件を満たしています。25日入金後（26〜28日）に送金可能です。</div>`;
+      }
+
+      const tbody = document.getElementById('history-body');
+      tbody.innerHTML = his.length
+        ? his.map(h => `<tr><td>${h.month}</td><td>${yen(h.income)}</td><td>${yen(h.expense)}</td><td>${yen(h.fee)}</td><td>${yen(h.balance)}</td></tr>`).join('')
+        : '<tr><td colspan="5" style="text-align:center;color:#546e7a;">履歴データなし</td></tr>';
+
+      const avg = his.length
+        ? his.reduce((acc, h) => acc + (h.income - h.expense), 0) / his.length
+        : 0;
+      document.getElementById('avg-surplus').textContent = yen(avg);
+
+      drawChart(his);
+    }
+
+    function drawChart(his) {
+      const canvas = document.getElementById('history-chart');
+      const ctx = canvas.getContext('2d');
+      ctx.clearRect(0, 0, canvas.width, canvas.height);
+      if (!his.length) return;
+      const maxVal = Math.max(1, ...his.flatMap(h => [h.income, h.expense]));
+      const barW = 46;
+      const gap = 36;
+      const baseY = 160;
+      his.forEach((h, i) => {
+        const x = 60 + i * (barW * 2 + gap);
+        const ih = Math.round((h.income / maxVal) * 120);
+        const eh = Math.round((h.expense / maxVal) * 120);
+        ctx.fillStyle = '#0f766e';
+        ctx.fillRect(x, baseY - ih, barW - 4, ih);
+        ctx.fillStyle = '#f59e0b';
+        ctx.fillRect(x + barW, baseY - eh, barW - 4, eh);
+        ctx.fillStyle = '#102027';
+        ctx.font = '12px sans-serif';
+        ctx.fillText(h.month, x, baseY + 18);
+      });
+    }
+
+    function parseNum(s) {
+      const n = Number(String(s || '').replace(/[^\d.-]/g, ''));
+      return Number.isFinite(n) ? n : 0;
+    }
+
+    function parseCsvText(text, fallbackMonth) {
+      const lines = text.split(/\r?\n/).map(l => l.trim()).filter(Boolean);
+      let income = 0, expense = 0, fee = 0, balance = 0, detectedMonth = fallbackMonth;
+      for (const line of lines) {
+        if (line.includes('残高') && line.includes('入出金')) continue;
+        const cols = line.split(',').map(c => c.replace(/^"|"$/g, '').trim());
+        if (cols.length < 3) continue;
+        const mMatch = cols[0].match(/(\d{4})[/-](\d{1,2})/);
+        if (mMatch) detectedMonth = `${mMatch[1]}-${String(mMatch[2]).padStart(2, '0')}`;
+        const outAmt = parseNum(cols[1]);
+        const inAmt = parseNum(cols[2]);
+        const desc = cols[3] || '';
+        expense += outAmt;
+        income += inAmt;
+        if (desc.includes('手数料')) fee += outAmt || 440;
+        if (cols[4]) balance = parseNum(cols[4]);
+      }
+      return { month: detectedMonth, income, expense, fee, balance };
+    }
+
+    document.getElementById('csv-file').addEventListener('change', async (e) => {
+      const file = e.target.files[0];
+      if (!file) return;
+      const buf = await file.arrayBuffer();
+      let text = new TextDecoder('utf-8').decode(buf);
+      if (text.includes('')) {
+        try { text = new TextDecoder('shift-jis').decode(buf); } catch {}
+      }
+      const fallbackMonth = document.getElementById('csv-month').value || '2026-12';
+      const entry = parseCsvText(text, fallbackMonth);
+      const his = loadHis().filter(h => h.month !== entry.month);
+      his.push(entry);
+      his.sort((a, b) => a.month.localeCompare(b.month));
+      saveHis(his);
+      if (entry.balance) {
+        const cfg = loadCfg();
+        cfg.balance = entry.balance;
+        saveCfg(cfg);
+        populateForm(cfg);
+      }
+      document.getElementById('csv-status').textContent = `${entry.month} を取込・保存しました`;
+      renderAll();
+    });
+
+    document.getElementById('btn-sample').addEventListener('click', () => {
+      saveHis(SAMPLE_HIS);
+      document.getElementById('csv-status').textContent = '2026年12月サンプルを反映しました';
+      renderAll();
+    });
+
+    document.getElementById('btn-save').addEventListener('click', () => {
+      const current = loadCfg();
+      const next = {
+        ...current,
+        salary: parseNum(document.getElementById('s-salary').value),
+        fixedIncome: parseNum(document.getElementById('s-fixedIncome').value),
+        insurance: parseNum(document.getElementById('s-insurance').value),
+        cash: parseNum(document.getElementById('s-cash').value),
+        annual: parseNum(document.getElementById('s-annual').value),
+        card: parseNum(document.getElementById('s-card').value),
+        balance: parseNum(document.getElementById('s-balance').value),
+        buffer: parseNum(document.getElementById('s-buffer').value),
+        overdraft: parseNum(document.getElementById('s-overdraft').value),
+        feeEnabled: document.getElementById('s-feeEnabled').checked
+      };
+      saveCfg(next);
+      renderAll();
+      alert('設定を保存しました');
+    });
+
+    document.getElementById('btn-export').addEventListener('click', async () => {
+      const payload = JSON.stringify({ cfg: loadCfg(), his: loadHis() }, null, 2);
+      try {
+        await navigator.clipboard.writeText(payload);
+        alert('JSONバックアップをクリップボードにコピーしました');
+      } catch {
+        alert(payload);
+      }
+    });
+
+    document.getElementById('btn-reset').addEventListener('click', () => {
+      localStorage.removeItem(STORAGE_KEY_CFG);
+      localStorage.removeItem(STORAGE_KEY_HIS);
+      populateForm(DEFAULT_CFG);
+      renderAll();
+    });
+
+    document.querySelectorAll('nav.bottom-nav button').forEach(btn => {
+      btn.addEventListener('click', () => {
+        document.querySelectorAll('nav.bottom-nav button').forEach(b => b.classList.remove('active'));
+        document.querySelectorAll('.tab-panel').forEach(p => p.classList.remove('active'));
+        btn.classList.add('active');
+        document.getElementById(btn.dataset.tab).classList.add('active');
+      });
+    });
+
+    populateForm(loadCfg());
+    renderAll();
+  </script>
+</body>
+</html>
